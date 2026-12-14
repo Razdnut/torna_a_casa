@@ -48,6 +48,8 @@ The following screenshots use demonstration data and are formatted for a 1080×1
 
 The default rules are a 7-hour-12-minute target, a minimum 30-minute break, arrival from 07:30, departure by 19:00, and a break window from 12:00 to 15:00. Effective hours exclude breaks and permits; the balance compares effective hours against the target. Absences are counted Monday to Friday and public holidays are not currently included.
 
+The monthly goal caps recognized overtime. Any excess immediately becomes time credit. For less than 6 hours of actual work excluding permits, choose “Nessuna pausa pranzo” to skip the 30-minute deduction. No meal voucher accrues in this case.
+
 Incomplete days, inconsistent times, and overlapping records are highlighted in the monthly report. You can still export a report with anomalies: they are included in the export and the affected attendance records are excluded from working-hour totals.
 
 ## Technology stack

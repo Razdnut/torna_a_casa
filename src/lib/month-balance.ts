@@ -25,8 +25,9 @@ function earnedForMonth(
   month: string,
   days: WorkDayEntry[],
   leaves: LeaveEntry[],
+  goals: Record<string, number>,
 ): number {
-  const totals = buildMonthReport(month, days, leaves).totals;
+  const totals = buildMonthReport(month, days, leaves, goals).totals;
   return totals.credit - totals.debt;
 }
 
@@ -39,6 +40,7 @@ export function calculateMonthBalance(
   days: WorkDayEntry[],
   leaves: LeaveEntry[],
   adjustments: MonthlyBalanceAdjustments = {},
+  goals: Record<string, number> = {},
 ): MonthBalance {
   assertMonth(month);
 
@@ -49,7 +51,7 @@ export function calculateMonthBalance(
 
   for (let number = 1; number <= requestedMonth; number += 1) {
     const currentMonth = `${year}-${String(number).padStart(2, "0")}`;
-    const currentEarned = earnedForMonth(currentMonth, days, leaves);
+    const currentEarned = earnedForMonth(currentMonth, days, leaves, goals);
 
     if (number === requestedMonth) {
       earned = currentEarned;

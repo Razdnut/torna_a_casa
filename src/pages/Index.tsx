@@ -17,6 +17,7 @@ import {
   calculateRecord,
   clockTime,
   dayIssues,
+  MEAL_THRESHOLD,
   emptyDay,
   overtimeWarning,
   plannedOvertime,
@@ -63,6 +64,7 @@ export default function Index() {
     next: "Nessuna assenza pianificata",
     absentToday: false,
     overtimeDone: 0,
+    excess: 0,
     overtimeGoal: null as number | null,
   });
   const [revision, setRevision] = useState(0);
@@ -77,7 +79,7 @@ export default function Index() {
       const adjustments = await getMonthlyBalanceAdjustments();
       const goals = await getOvertimeGoals();
       const overtime = calculateOvertimeMonth(dayKey.slice(0, 7), days, leaves, goals);
-      const balance = calculateMonthBalance(dayKey.slice(0, 7), days, leaves, adjustments);
+      const balance = calculateMonthBalance(dayKey.slice(0, 7), days, leaves, adjustments, goals);
       const balances = calculateLeaveBalances(leaves, allowances).filter(
         (row) =>
           row.category === "annual-current" ||
@@ -104,6 +106,7 @@ export default function Index() {
             weekday !== 0 &&
             weekday !== 6,
           overtimeDone: overtime.done,
+          excess: overtime.excess,
           overtimeGoal: overtime.goal,
         });
       }
@@ -122,7 +125,7 @@ export default function Index() {
   const problems = dayIssues(record, false);
   const ready = loadedDay === dayKey && !busy && !error;
 
-  async function register(field: keyof typeof labels | "pauseNoExit") {
+  async function register(field: keyof typeof labels | "pauseNoExit" | "skipLunch") {
     if (!ready || saving.current) return;
     saving.current = true;
     setBusy(true);
@@ -135,7 +138,7 @@ export default function Index() {
       const next = {
         ...record,
         [field]:
-          field === "pauseNoExit" ? true : timestamp.toTimeString().slice(0, 5),
+          field === "pauseNoExit" || field === "skipLunch" ? true : timestamp.toTimeString().slice(0, 5),
         updatedAt: timestamp.toISOString(),
       };
       const issues = dayIssues(next, field === "finalOut");
@@ -145,7 +148,7 @@ export default function Index() {
       setRecord(next);
       setRevision((value) => value + 1);
       showSuccess(
-        field === "pauseNoExit"
+        field === "skipLunch" ? "Nessuna pausa pranzo impostata" : field === "pauseNoExit"
           ? "Pausa senza uscita impostata"
           : `${labels[field]}: ${timestamp.toTimeString().slice(0, 5)}`,
       );
@@ -165,9 +168,9 @@ export default function Index() {
     ["Ingresso", record.morningIn],
     [
       record.pauseNoExit ? "Pausa inclusa" : "Pausa",
-      record.pauseNoExit ? "30 min" : record.lunchOut,
+      record.skipLunch ? "Nessuna" : record.pauseNoExit ? "30 min" : record.lunchOut,
     ],
-    ["Rientro", record.pauseNoExit ? "Non previsto" : record.lunchIn],
+    ["Rientro", record.skipLunch || record.pauseNoExit ? "Non previsto" : record.lunchIn],
     ["Uscita", record.finalOut],
   ];
   return (
@@ -215,13 +218,15 @@ export default function Index() {
               <p className="mt-7 text-sm text-emerald-100">
                 {state.done
                   ? "Hai registrato l’uscita alle"
-                  : "Oggi puoi uscire alle"}
+                  : record.skipLunch ? "Servizio effettivo" : "Oggi puoi uscire alle"}
               </p>
               <p className="my-2 text-6xl font-semibold tracking-tight tabular-nums sm:text-7xl">
                 {loadedDay !== dayKey || problems.length
                   ? "—:—"
                   : state.done
                     ? record.finalOut
+                    : record.skipLunch && record.morningIn
+                      ? clockTime(state.worked)
                     : state.exit === null
                       ? "—:—"
                       : clockTime(state.exit)}
@@ -233,18 +238,25 @@ export default function Index() {
                     ? "Correggi gli orari per aggiornare la previsione."
                     : state.exit === null
                       ? "Registra l’ingresso per iniziare."
+                      : record.skipLunch ? "Ore al netto dei permessi."
                       : state.exit > (record.overtimeEnabled ? 1439 : 1140)
                         ? `L’obiettivo supera le ${record.overtimeEnabled ? "23:59" : "19:00"}: verifica la giornata.`
                         : reference >= state.exit
                           ? "Obiettivo raggiunto. Puoi registrare l’uscita."
                           : `Mancano ${formatDuration(state.exit - reference)} al tuo obiettivo.`}
               </p>
-              {!state.done && record.overtimeEnabled && (
+              {!state.done && !record.skipLunch && record.overtimeEnabled && (
                 <p className="mt-3 text-xs leading-relaxed text-emerald-100/80">
                   Include {formatDuration(plannedOvertime(record))} di straordinario.
                 </p>
               )}
-              {!state.done && state.exit !== null && (
+              {record.skipLunch && (
+                <p className="mt-3 text-sm">
+                  {state.worked >= MEAL_THRESHOLD ? "Hai raggiunto 6 ore di servizio. Indica la pausa prima di chiudere la giornata."
+                    : state.done ? "Nessuna pausa · Buono pasto non maturato" : "Nessuna pausa. Puoi chiudere così solo sotto le 6 ore effettive."}
+                </p>
+              )}
+              {!record.skipLunch && !state.done && state.exit !== null && (
                 <p className="mt-3 text-xs leading-relaxed text-emerald-100/80">
                   {state.inPause || state.inPermit
                     ? "La previsione si aggiorna durante l’assenza."
@@ -270,6 +282,7 @@ export default function Index() {
                   disabled={
                     !ready ||
                     problems.length > 0 ||
+                    (state.action === "finalOut" && !!record.skipLunch && state.worked >= MEAL_THRESHOLD) ||
                     (summary.absentToday && !record.morningIn)
                   }
                   onClick={() => register(state.action!)}
@@ -285,6 +298,10 @@ export default function Index() {
                 >
                   <Link to={`/tracker/${dayKey}`}>Rivedi la giornata</Link>
                 </Button>
+              )}
+              {state.action === "lunchOut" && (
+                <button disabled={!ready} className="mt-3 py-2 text-sm text-emerald-100 underline underline-offset-4 disabled:opacity-50"
+                  onClick={() => register("skipLunch")}>Oggi non faccio pausa pranzo</button>
               )}
               {state.action === "lunchOut" && (
                 <button
@@ -392,6 +409,7 @@ export default function Index() {
                   ? `${formatDuration(summary.overtimeDone)} · nessun obiettivo`
                   : `${formatDuration(summary.overtimeDone)} / ${formatDuration(summary.overtimeGoal)}`}
               </p>
+              {summary.excess > 0 && <p className="mt-2 text-sm">Eccedenza trasferita a credito: {formatDuration(summary.excess)}</p>}
               <Link
                 className="mt-3 inline-block text-sm underline underline-offset-4"
                 to="/archivio"

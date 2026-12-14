@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import WorkProgressCard from "@/components/WorkProgressCard";
 import OvertimeInput from "@/components/OvertimeInput";
-import { WorkDayCalculated, WorkDayRecord } from "@/types/worklog";
+import { WorkDayEntry, WorkDayRecord } from "@/types/worklog";
 import { formatDayKey, isValidDayKey } from "@/lib/worklog-date";
 import {
   calculateRecord,
@@ -15,11 +15,17 @@ import {
   plannedOvertime,
   todayState,
   TARGET,
+  MEAL_THRESHOLD,
+  requiresLunch,
 } from "@/lib/day-summary";
+import { buildMonthReport } from "@/lib/month-report";
+import type { LeaveEntry } from "@/types/leave";
 import { useClock } from "@/hooks/use-clock";
 import {
   getAutoSaveEnabled,
-  loadWorkDay,
+  listWorkDays,
+  listLeaveEntries,
+  getOvertimeGoals,
   saveWorkDay,
   setAutoSaveEnabled,
 } from "@/lib/worklog-storage";
@@ -142,6 +148,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
   const [lunchOut, setLunchOut] = useState<TimeString>("");
   const [lunchIn, setLunchIn] = useState<TimeString>("");
   const [finalOut, setFinalOut] = useState<TimeString>("");
+  const [skipLunch, setSkipLunch] = useState(false);
   const [pauseNoExit, setPauseNoExit] = useState(false);
 
   const [usedPermit, setUsedPermit] = useState(false);
@@ -151,7 +158,11 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
   const [overtimeEnabled, setOvertimeEnabled] = useState(false);
   const [overtimePlanned, setOvertimePlanned] = useState(0);
 
-  const [calculated, setCalculated] = useState<WorkDayCalculated | null>(null);
+  const [monthData, setMonthData] = useState<{
+    days: WorkDayEntry[];
+    leaves: LeaveEntry[];
+    goals: Record<string, number>;
+  } | null>(null);
   const [lunchDuration, setLunchDuration] = useState<number | null>(null);
   const [exitHypothesis, setExitHypothesis] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +179,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     lunchIn,
     finalOut,
     pauseNoExit,
+    skipLunch,
     usedPermit,
     permitOut,
     permitIn,
@@ -176,6 +188,15 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     calculated: null,
     updatedAt: now.toISOString(),
   };
+  const calculated =
+    dayLoaded && monthData && finalOut
+      ? buildMonthReport(
+          dayKey.slice(0, 7),
+          [...monthData.days, { ...currentRecord, dayKey }],
+          monthData.leaves,
+          monthData.goals,
+        ).rows.find((row) => row.dayKey === dayKey)?.totals
+      : null;
   const live = todayState(
     currentRecord,
     canSetCurrentTime
@@ -214,12 +235,12 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
       setLunchIn("");
       setFinalOut("");
       setPauseNoExit(false);
+      setSkipLunch(false);
       setUsedPermit(false);
       setPermitOut("");
       setPermitIn("");
       setOvertimeEnabled(false);
       setOvertimePlanned(0);
-      setCalculated(null);
       setLunchDuration(null);
       setExitHypothesis(null);
       setError(null);
@@ -231,12 +252,12 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     setLunchIn(record.lunchIn);
     setFinalOut(record.finalOut);
     setPauseNoExit(record.pauseNoExit);
+    setSkipLunch(!!record.skipLunch);
     setUsedPermit(record.usedPermit);
     setPermitOut(record.permitOut);
     setPermitIn(record.permitIn);
     setOvertimeEnabled(record.overtimeEnabled ?? false);
     setOvertimePlanned(record.overtimePlannedMinutes ?? 0);
-    setCalculated(calculateRecord(record));
     setError(null);
   }
 
@@ -244,12 +265,25 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     let active = true;
     setDayLoaded(false);
 
-    loadWorkDay(dayKey).then((record) => {
-      if (!active) return;
-      applyRecord(record);
-      setLastSavedAt(record?.updatedAt ?? null);
-      setDayLoaded(true);
-    });
+    Promise.all([listWorkDays(), listLeaveEntries(), getOvertimeGoals()])
+      .then(([days, leaves, goals]) => {
+        const record = days.find((day) => day.dayKey === dayKey) ?? null;
+        if (!active) return;
+        setMonthData({
+          days: days.filter(
+            (d) =>
+              d.dayKey.startsWith(dayKey.slice(0, 7)) && d.dayKey !== dayKey,
+          ),
+          leaves,
+          goals,
+        });
+        applyRecord(record);
+        setLastSavedAt(record?.updatedAt ?? null);
+        setDayLoaded(true);
+      })
+      .catch(() => {
+        if (active) setError("Impossibile caricare la giornata. Riprova.");
+      });
 
     return () => {
       active = false;
@@ -267,33 +301,22 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
   }, [permitIn, permitOut, usedPermit]);
 
   const buildRecord = useCallback((): WorkDayRecord => {
-    return {
+    const record = {
       morningIn,
       lunchOut,
       lunchIn,
       finalOut,
       pauseNoExit,
+      skipLunch,
       usedPermit,
       permitOut,
       permitIn,
       overtimeEnabled,
       overtimePlannedMinutes: overtimeEnabled ? overtimePlanned : 0,
-      calculated: calculateRecord({
-        morningIn,
-        lunchOut,
-        lunchIn,
-        finalOut,
-        pauseNoExit,
-        usedPermit,
-        permitOut,
-        permitIn,
-        overtimeEnabled,
-        overtimePlannedMinutes: overtimeEnabled ? overtimePlanned : 0,
-        calculated: null,
-        updatedAt: new Date().toISOString(),
-      }),
+      calculated: null,
       updatedAt: new Date().toISOString(),
     };
+    return { ...record, calculated: calculateRecord(record) };
   }, [
     finalOut,
     lunchIn,
@@ -302,6 +325,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     overtimeEnabled,
     overtimePlanned,
     pauseNoExit,
+    skipLunch,
     permitIn,
     permitOut,
     usedPermit,
@@ -310,14 +334,19 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
   async function handleSaveDay() {
     if (!dayLoaded || !isValidDayKey(dayKey)) return;
     const record = buildRecord();
+    const issues = record.skipLunch && record.finalOut ? dayIssues(record) : [];
+    if (issues.length) {
+      showError(issues.join(". "));
+      return;
+    }
     try {
       await saveWorkDay(dayKey, record);
     } catch {
       showError("Salvataggio non riuscito. Riprova.");
       return;
     }
+    setError(null);
     setLastSavedAt(record.updatedAt);
-    setCalculated(record.calculated);
     showSuccess(`Dati del ${dayKey} salvati`);
   }
 
@@ -334,6 +363,8 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
 
     const timeout = setTimeout(() => {
       const record = buildRecord();
+      if (record.skipLunch && record.finalOut && dayIssues(record).length)
+        return;
       saveWorkDay(dayKey, record)
         .then(() => setLastSavedAt(record.updatedAt))
         .catch(() => showError("Autosalvataggio non riuscito. Riprova."));
@@ -365,6 +396,10 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
       overtimePlannedMinutes: overtimePlanned,
     });
 
+    if (skipLunch) {
+      setExitHypothesis(null);
+      return;
+    }
     if (pauseNoExit) {
       const morningInDate = parseTime(morningIn);
       if (morningInDate) {
@@ -415,22 +450,19 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
     overtimeEnabled,
     overtimePlanned,
     pauseNoExit,
+    skipLunch,
   ]);
 
   const calculate = () => {
     const issues = dayIssues(currentRecord);
     setError(issues.length ? issues.join(". ") : null);
-    setCalculated(calculateRecord(currentRecord));
   };
 
-  function getVisualWorkedMinutes() {
-    return calculateRecord(currentRecord)?.total ?? 0;
-  }
   const showPausaMinimaMsg =
-    pauseNoExit ||
-    (!pauseNoExit &&
-      lunchDuration !== null &&
-      lunchDuration < PAUSA_OBBLIGATORIA_MIN);
+    !skipLunch &&
+    !pauseNoExit &&
+    lunchDuration !== null &&
+    lunchDuration < PAUSA_OBBLIGATORIA_MIN;
 
   return (
     <div className="mx-auto w-full max-w-md rounded-md bg-card p-6 shadow-md">
@@ -483,8 +515,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
 
       {showPausaMinimaMsg && (
         <div className="mb-4 rounded bg-blue-100 p-2 text-sm font-semibold text-blue-900">
-          Hai fatto una pausa pranzo inferiore a 30 min, ma verrà conteggiata
-          comunque
+          Per la pausa saranno conteggiati almeno 30 minuti.
         </div>
       )}
 
@@ -505,29 +536,62 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
           showNow={canSetCurrentTime}
         />
 
-        <TimeField
-          id="lunchOut"
-          label="Uscita Pausa Pranzo (es. 12:00)"
-          value={lunchOut}
-          onChange={setLunchOut}
-          min="12:00"
-          max="15:00"
-          required={!pauseNoExit}
-          disabled={pauseNoExit}
-          showNow={canSetCurrentTime}
-        />
+        <label className="block text-sm font-medium">
+          Pausa pranzo
+          <select
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+            value={skipLunch ? "none" : pauseNoExit ? "included" : "manual"}
+            onChange={(event) => {
+              const mode = event.target.value;
+              setSkipLunch(mode === "none");
+              setPauseNoExit(mode === "included");
+              if (mode === "none") {
+                setLunchOut("");
+                setLunchIn("");
+              }
+              setError(null);
+            }}
+          >
+            <option value="manual">Con uscita</option>
+            <option value="included">Senza uscita (30 minuti)</option>
+            <option value="none">Nessuna pausa pranzo</option>
+          </select>
+        </label>
+        {skipLunch && (
+          <p role="status" className="text-sm font-medium">
+            {requiresLunch(currentRecord) ||
+            (!finalOut && live.worked >= MEAL_THRESHOLD)
+              ? "Hai raggiunto 6 ore di servizio effettivo. Indica la pausa pranzo."
+              : calculated
+                ? "Nessuna pausa · Buono pasto non maturato"
+                : "Nessuna detrazione. Puoi chiudere la giornata solo sotto le 6 ore di servizio effettivo, esclusi i permessi."}
+          </p>
+        )}
+        {!skipLunch && !pauseNoExit && (
+          <>
+            <TimeField
+              id="lunchOut"
+              label="Uscita Pausa Pranzo (es. 12:00)"
+              value={lunchOut}
+              onChange={setLunchOut}
+              min="12:00"
+              max="15:00"
+              required
+              showNow={canSetCurrentTime}
+            />
 
-        <TimeField
-          id="lunchIn"
-          label="Rientro Pausa Pranzo (es. 12:30)"
-          value={lunchIn}
-          onChange={setLunchIn}
-          min="12:30"
-          max="15:00"
-          required={!pauseNoExit}
-          disabled={pauseNoExit}
-          showNow={canSetCurrentTime}
-        />
+            <TimeField
+              id="lunchIn"
+              label="Rientro Pausa Pranzo (es. 12:30)"
+              value={lunchIn}
+              onChange={setLunchIn}
+              min="12:30"
+              max="15:00"
+              required
+              showNow={canSetCurrentTime}
+            />
+          </>
+        )}
 
         <TimeField
           id="finalOut"
@@ -538,17 +602,6 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
           max={overtimeEnabled ? "23:59" : "19:00"}
           showNow={canSetCurrentTime}
         />
-
-        <div className="mt-2 flex items-center space-x-2">
-          <Checkbox
-            id="pauseNoExit"
-            checked={pauseNoExit}
-            onCheckedChange={(checked) => setPauseNoExit(!!checked)}
-          />
-          <label htmlFor="pauseNoExit" className="text-sm font-medium">
-            Pausa pranzo senza uscita
-          </label>
-        </div>
 
         <div className="mt-2 flex items-center space-x-2">
           <Checkbox
@@ -593,7 +646,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
         />
       </form>
 
-      {!pauseNoExit && lunchDuration !== null && (
+      {!skipLunch && !pauseNoExit && lunchDuration !== null && (
         <div className="mt-4 rounded bg-muted p-2 text-sm text-foreground">
           Durata pausa pranzo:{" "}
           <strong>{Math.floor(lunchDuration)} minuti</strong>
@@ -622,7 +675,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
 
       <div className="mt-4">
         <Button onClick={calculate} className="w-full" variant="default">
-          Calcola orario uscita
+          {skipLunch ? "Verifica giornata" : "Calcola orario uscita"}
         </Button>
       </div>
 
@@ -634,7 +687,7 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
         <div className="mt-4 space-y-2">
           <p>
             Ore lavorate (escluse pause):{" "}
-            <strong>{formatMinutesLabel(getVisualWorkedMinutes())}</strong>
+            <strong>{formatMinutesLabel(calculated.worked)}</strong>
           </p>
 
           {calculated.debt > 0 && (
@@ -655,11 +708,13 @@ const WorkTimeTracker: React.FC<WorkTimeTrackerProps> = ({ initialDayKey }) => {
             </p>
           )}
 
-          {calculated.debt === 0 && calculated.credit === 0 && (calculated.overtime ?? 0) === 0 && (
-            <p className="font-semibold text-green-700">
-              Nessun debito, giornata regolare!
-            </p>
-          )}
+          {calculated.debt === 0 &&
+            calculated.credit === 0 &&
+            (calculated.overtime ?? 0) === 0 && (
+              <p className="font-semibold text-green-700">
+                Nessun debito, giornata regolare!
+              </p>
+            )}
         </div>
       )}
     </div>

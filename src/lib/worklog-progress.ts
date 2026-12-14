@@ -39,7 +39,7 @@ export interface WorkProgress {
 export function getWorkProgress(
   record: Pick<
     WorkDayRecord,
-    "morningIn" | "lunchOut" | "lunchIn" | "finalOut" | "pauseNoExit" | "usedPermit" | "permitOut" | "permitIn"
+    "morningIn" | "lunchOut" | "lunchIn" | "finalOut" | "pauseNoExit" | "skipLunch" | "usedPermit" | "permitOut" | "permitIn"
   >,
   referenceMinutes: number,
 ): WorkProgress | null {
@@ -54,7 +54,9 @@ export function getWorkProgress(
   let workedMinutes = end - morningIn;
   let detail = "Tempo trascorso dall'ingresso";
 
-  if (record.pauseNoExit) {
+  if (record.skipLunch) {
+    detail = "Nessuna pausa pranzo";
+  } else if (record.pauseNoExit) {
     workedMinutes -= MINIMUM_BREAK_MINUTES;
     detail = "Include la pausa minima di 30 minuti";
   } else if (lunchOut !== null && lunchOut > morningIn) {
@@ -78,8 +80,11 @@ export function getWorkProgress(
     permitMinutes = permitIn - permitOut;
   }
 
+  if (record.skipLunch && record.usedPermit && permitOut !== null) {
+    workedMinutes -= Math.max(0, Math.min(end, permitIn ?? end) - Math.max(morningIn, permitOut));
+  }
   const safeWorkedMinutes = clampNonNegative(workedMinutes);
-  const countedMinutes = safeWorkedMinutes + permitMinutes;
+  const countedMinutes = safeWorkedMinutes + (record.skipLunch ? 0 : permitMinutes);
   const percentage = Math.min(100, Math.round((countedMinutes / WORK_TARGET_MINUTES) * 100));
 
   return {

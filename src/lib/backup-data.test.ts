@@ -56,3 +56,10 @@ describe("backup straordinario", () => {
     assert.throws(() => roundTrip(make({}, { overtimeGoals: { "2026-11": 0 } })));
   });
 });
+
+it("conserva la giornata senza pausa e accetta i vecchi backup", () => {
+  const data = make({ skipLunch: true, lunchOut: "", lunchIn: "", finalOut: "13:00" });
+  assert.deepEqual(roundTrip(data), data);
+  assert.equal(roundTrip(make()).days[0].skipLunch, undefined);
+  assert.throws(() => roundTrip(make({ skipLunch: "true" })));
+});

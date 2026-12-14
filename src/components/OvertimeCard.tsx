@@ -42,9 +42,12 @@ export default function OvertimeCard({ overtime, onSaveGoal }: {
       <CardHeader><CardTitle>Straordinario del mese</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <div>
-          <p className="text-sm text-muted-foreground">Ore fatte</p>
+          <p className="text-sm text-muted-foreground">Ore riconosciute</p>
           <p className="mt-1 text-2xl font-semibold">{formatDuration(overtime.done)}</p>
         </div>
+        {overtime.excess > 0 && (
+          <p className="text-sm">Eccedenza trasferita a credito: {formatDuration(overtime.excess)}</p>
+        )}
         {goal !== null && (
           <div className="space-y-2">
             <Progress value={percent} aria-label="Avanzamento obiettivo straordinario" />
@@ -64,6 +67,7 @@ export default function OvertimeCard({ overtime, onSaveGoal }: {
           void save(total);
         }}>
           <p className="font-medium">Obiettivo del mese</p>
+          <p className="text-sm text-muted-foreground">Le ore oltre l’obiettivo diventano credito orario.</p>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2"><Label htmlFor="overtime-hours">Ore</Label><Input id="overtime-hours" type="number" min="0" max="16666" step="1" required value={hours} disabled={busy} onChange={(event) => setHours(event.target.value)} /></div>
             <div className="space-y-2"><Label htmlFor="overtime-minutes">Minuti</Label><Input id="overtime-minutes" type="number" min="0" max="59" step="1" required value={minutes} disabled={busy} onChange={(event) => setMinutes(event.target.value)} /></div>

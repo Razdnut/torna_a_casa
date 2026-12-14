@@ -46,12 +46,12 @@ export default function HistoryPage() {
     void refresh();
   }, [refresh]);
   const report = useMemo(
-    () => buildMonthReport(month, entries, leaves),
-    [month, entries, leaves],
+    () => buildMonthReport(month, entries, leaves, goals),
+    [month, entries, leaves, goals],
   );
   const monthBalance = useMemo(
-    () => calculateMonthBalance(month, entries, leaves, adjustments),
-    [month, entries, leaves, adjustments],
+    () => calculateMonthBalance(month, entries, leaves, adjustments, goals),
+    [month, entries, leaves, adjustments, goals],
   );
   const overtime = useMemo(
     () => calculateOvertimeMonth(month, entries, leaves, goals),
@@ -273,7 +273,7 @@ export default function HistoryPage() {
                             {row.issues.length
                               ? "Da verificare · esclusa dai totali orari"
                               : row.totals
-                                ? `${formatDuration(row.totals.worked)} lavorate · saldo ${row.totals.balance < 0 ? "−" : "+"}${formatDuration(Math.abs(row.totals.balance))}${row.totals.overtime > 0 ? ` · straordinario ${formatDuration(row.totals.overtime)}` : ""}`
+                                ? `${formatDuration(row.totals.worked)} lavorate${row.record?.skipLunch ? " · nessuna pausa" : ""} · saldo ${row.totals.balance < 0 ? "−" : "+"}${formatDuration(Math.abs(row.totals.balance))}${row.totals.overtime > 0 ? ` · straordinario ${formatDuration(row.totals.overtime)}` : ""}`
                                 : "Assenza registrata"}
                           </p>
                         </div>
@@ -292,7 +292,7 @@ export default function HistoryPage() {
                 </div>
               )}
               <p className="text-xs leading-relaxed text-slate-500">
-                Obiettivo giornaliero 7h12, pausa minima 30 minuti, permessi da
+                Obiettivo giornaliero 7h12, pausa minima 30 minuti se effettuata, permessi da
                 recuperare. Le assenze sono conteggiate dal lunedì al venerdì,
                 senza esclusione delle festività. I giorni privi di
                 registrazioni non sono considerati debito.

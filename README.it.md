@@ -48,6 +48,8 @@ Le immagini usano dati dimostrativi e sono in formato smartphone 1080×1920.
 
 Le regole predefinite sono: obiettivo di 7 ore e 12 minuti, pausa minima di 30 minuti, ingresso dalle 07:30, uscita entro le 19:00 e pausa nella fascia 12:00–15:00. Le ore effettive escludono pausa e permesso; il saldo confronta le ore effettive con l’obiettivo. Le assenze sono contate dal lunedì al venerdì e le festività non sono ancora incluse.
 
+L’obiettivo mensile limita lo straordinario riconosciuto. L’eccedenza diventa subito credito orario. Sotto le 6 ore di servizio effettivo, esclusi i permessi, puoi scegliere «Nessuna pausa pranzo» senza detrazione di 30 minuti. In questo caso il buono pasto non matura.
+
 Giornate incomplete, orari incoerenti e sovrapposizioni sono evidenziati nel resoconto mensile. È comunque possibile esportare un resoconto con anomalie: le anomalie sono riportate nel file e le presenze interessate sono escluse dai totali orari.
 
 ## Tecnologie

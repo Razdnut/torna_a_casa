@@ -8,6 +8,7 @@ export type OvertimeGoals = Record<string, number>;
 export interface OvertimeMonth {
   month: string;
   done: number;
+  excess: number;
   goal: number | null;
   remaining: number | null;
   reached: boolean;
@@ -22,11 +23,13 @@ export function calculateOvertimeMonth(
   leaves: LeaveEntry[],
   goals: OvertimeGoals = {},
 ): OvertimeMonth {
-  const done = buildMonthReport(month, days, leaves).totals.overtime;
+  const { totals, excess } = buildMonthReport(month, days, leaves, goals);
+  const done = totals.overtime;
   const goal = goals[month] ?? null;
   return {
     month,
     done,
+    excess,
     goal,
     remaining: goal === null ? null : Math.max(0, goal - done),
     reached: goal !== null && done >= goal,

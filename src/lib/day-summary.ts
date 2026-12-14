@@ -1,6 +1,7 @@
 import type { WorkDayRecord, WorkDayCalculated } from "../types/worklog.ts";
 
 export const TARGET = 432;
+export const MEAL_THRESHOLD = 360;
 export const MIN_BREAK = 30;
 export const OVERTIME_MIN = 60;
 export const OVERTIME_MAX_PLANNED = 360;
@@ -54,7 +55,7 @@ export function dayIssues(
   for (const [label, value] of [
     ["Ingresso", record.morningIn],
     ["Uscita", record.finalOut],
-    ...(!record.pauseNoExit
+    ...(!record.skipLunch && !record.pauseNoExit
       ? [
           ["Inizio pausa", record.lunchOut],
           ["Fine pausa", record.lunchIn],
@@ -85,7 +86,7 @@ export function dayIssues(
         ? "Uscita non successiva all’ingresso o oltre le 23:59"
         : "Uscita non successiva all’ingresso o oltre le 19:00",
     );
-  if (!record.pauseNoExit) {
+  if (!record.skipLunch && !record.pauseNoExit) {
     if (requireComplete && (out === null || back === null))
       issues.push("Pausa pranzo incompleta");
     if (back !== null && out === null) issues.push("Inizio pausa mancante");
@@ -122,7 +123,7 @@ export function dayIssues(
     )
       issues.push("Rientro permesso fuori sequenza o giornata");
     if (
-      !record.pauseNoExit &&
+      !record.skipLunch && !record.pauseNoExit &&
       out !== null &&
       back !== null &&
       permitOut !== null &&
@@ -131,6 +132,12 @@ export function dayIssues(
       permitIn > out
     )
       issues.push("Permesso sovrapposto alla pausa pranzo");
+  }
+  if (record.skipLunch) {
+    if (record.pauseNoExit || record.lunchOut || record.lunchIn)
+      issues.push("Scegli una sola modalità di pausa");
+    if (requiresLunch(record))
+      issues.push("Con almeno 6 ore di servizio effettivo devi indicare la pausa pranzo");
   }
   if (record.overtimeEnabled) {
     const planned = record.overtimePlannedMinutes;
@@ -145,9 +152,17 @@ export function dayIssues(
   return [...new Set(issues)];
 }
 
+export function requiresLunch(record: WorkDayRecord) {
+  const start = minutes(record.morningIn), end = minutes(record.finalOut);
+  const from = minutes(record.permitOut), to = minutes(record.permitIn);
+  if (start === null || end === null) return false;
+  if (record.usedPermit && (from === null || to === null)) return false;
+  return end - start - (record.usedPermit ? to! - from! : 0) >= MEAL_THRESHOLD;
+}
+
 export function summarizeDay(record: WorkDayRecord) {
   if (dayIssues(record).length) return null;
-  const pause = record.pauseNoExit
+  const pause = record.skipLunch ? 0 : record.pauseNoExit
     ? MIN_BREAK
     : Math.max(MIN_BREAK, minutes(record.lunchIn)! - minutes(record.lunchOut)!);
   const permit = record.usedPermit
@@ -205,7 +220,7 @@ export function todayState(record: WorkDayRecord, nowMinutes: number) {
   const pOut = minutes(record.permitOut),
     pIn = minutes(record.permitIn);
   const inPermit = record.usedPermit && pOut !== null && pIn === null;
-  const inPause = !record.pauseNoExit && out !== null && back === null;
+  const inPause = !record.skipLunch && !record.pauseNoExit && out !== null && back === null;
   const done = !!record.finalOut;
   const status = done
     ? "Giornata conclusa"
@@ -225,10 +240,10 @@ export function todayState(record: WorkDayRecord, nowMinutes: number) {
         ? "permitIn"
         : inPause
           ? "lunchIn"
-          : !record.pauseNoExit && out === null
+          : !record.skipLunch && !record.pauseNoExit && out === null
             ? "lunchOut"
             : "finalOut";
-  const pause =
+  const pause = record.skipLunch ? 0 :
     record.pauseNoExit || out === null
       ? MIN_BREAK
       : Math.max(MIN_BREAK, (back ?? nowMinutes) - out);
@@ -238,7 +253,7 @@ export function todayState(record: WorkDayRecord, nowMinutes: number) {
       : 0;
   const exit = start === null ? null : start + TARGET + pause + permit + plannedOvertime(record);
   const end = minutes(record.finalOut) ?? nowMinutes;
-  const actualPause = record.pauseNoExit
+  const actualPause = record.skipLunch ? 0 : record.pauseNoExit
     ? MIN_BREAK
     : out === null
       ? 0

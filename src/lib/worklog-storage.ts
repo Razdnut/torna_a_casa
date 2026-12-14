@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS work_days (
   lunch_in TEXT NOT NULL DEFAULT '',
   final_out TEXT NOT NULL DEFAULT '',
   pause_no_exit INTEGER NOT NULL DEFAULT 0,
+  skip_lunch INTEGER NOT NULL DEFAULT 0,
   used_permit INTEGER NOT NULL DEFAULT 0,
   permit_out TEXT NOT NULL DEFAULT '',
   permit_in TEXT NOT NULL DEFAULT '',
@@ -191,6 +192,7 @@ function mapPlainRowToRecord(row: DbRow): WorkDayRecord {
     lunchOut: String(row.lunch_out ?? ""),
     lunchIn: String(row.lunch_in ?? ""),
     finalOut: String(row.final_out ?? ""),
+    skipLunch: Number(row.skip_lunch ?? 0) === 1,
     pauseNoExit: Number(row.pause_no_exit ?? 0) === 1,
     usedPermit: Number(row.used_permit ?? 0) === 1,
     permitOut: String(row.permit_out ?? ""),
@@ -211,6 +213,7 @@ function entryToRecord(entry: WorkDayEntry): WorkDayRecord {
     lunchOut: entry.lunchOut,
     lunchIn: entry.lunchIn,
     finalOut: entry.finalOut,
+    skipLunch: entry.skipLunch,
     pauseNoExit: entry.pauseNoExit,
     usedPermit: entry.usedPermit,
     permitOut: entry.permitOut,
@@ -341,6 +344,9 @@ async function ensureNativeSchema(db: SQLiteDBConnection): Promise<void> {
       "ALTER TABLE work_days ADD COLUMN encrypted_payload TEXT;",
     );
   }
+  if (!columns.has("skip_lunch")) {
+    await db.execute("ALTER TABLE work_days ADD COLUMN skip_lunch INTEGER NOT NULL DEFAULT 0;");
+  }
   if (!columns.has("overtime_enabled")) {
     await db.execute(
       "ALTER TABLE work_days ADD COLUMN overtime_enabled INTEGER NOT NULL DEFAULT 0;",
@@ -371,7 +377,7 @@ async function upsertPlainWorkDay(
       lunch_out,
       lunch_in,
       final_out,
-      pause_no_exit,
+      pause_no_exit, skip_lunch,
       used_permit,
       permit_out,
       permit_in,
@@ -380,13 +386,14 @@ async function upsertPlainWorkDay(
       calculated_json,
       encrypted_payload,
       updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
     ON CONFLICT(day_key) DO UPDATE SET
       morning_in = excluded.morning_in,
       lunch_out = excluded.lunch_out,
       lunch_in = excluded.lunch_in,
       final_out = excluded.final_out,
       pause_no_exit = excluded.pause_no_exit,
+      skip_lunch = excluded.skip_lunch,
       used_permit = excluded.used_permit,
       permit_out = excluded.permit_out,
       permit_in = excluded.permit_in,
@@ -403,6 +410,7 @@ async function upsertPlainWorkDay(
       normalized.lunchIn,
       normalized.finalOut,
       normalized.pauseNoExit ? 1 : 0,
+      normalized.skipLunch ? 1 : 0,
       normalized.usedPermit ? 1 : 0,
       normalized.permitOut,
       normalized.permitIn,
@@ -423,7 +431,7 @@ async function migrateLegacyNativeRows(db: SQLiteDBConnection): Promise<void> {
       lunch_out,
       lunch_in,
       final_out,
-      pause_no_exit,
+      pause_no_exit, skip_lunch,
       used_permit,
       permit_out,
       permit_in,
@@ -543,7 +551,7 @@ export async function loadWorkDay(
         lunch_out,
         lunch_in,
         final_out,
-        pause_no_exit,
+        pause_no_exit, skip_lunch,
         used_permit,
         permit_out,
         permit_in,
@@ -589,7 +597,7 @@ export async function listWorkDays(): Promise<WorkDayEntry[]> {
         lunch_out,
         lunch_in,
         final_out,
-        pause_no_exit,
+        pause_no_exit, skip_lunch,
         used_permit,
         permit_out,
         permit_in,
@@ -948,7 +956,7 @@ export async function restoreBackup(
   }
   const insert = overwrite ? "INSERT OR REPLACE" : "INSERT OR IGNORE";
   const statements = data.days.map((day) => ({
-    statement: `${insert} INTO work_days (day_key, morning_in, lunch_out, lunch_in, final_out, pause_no_exit, used_permit, permit_out, permit_in, overtime_enabled, overtime_planned, calculated_json, encrypted_payload, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);`,
+    statement: `${insert} INTO work_days (day_key, morning_in, lunch_out, lunch_in, final_out, pause_no_exit, skip_lunch, used_permit, permit_out, permit_in, overtime_enabled, overtime_planned, calculated_json, encrypted_payload, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);`,
     values: [
       day.dayKey,
       day.morningIn,
@@ -956,6 +964,7 @@ export async function restoreBackup(
       day.lunchIn,
       day.finalOut,
       day.pauseNoExit ? 1 : 0,
+      day.skipLunch ? 1 : 0,
       day.usedPermit ? 1 : 0,
       day.permitOut,
       day.permitIn,

@@ -6,13 +6,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { formatDayKey, formatReadableDate, parseDayKey } from "@/lib/worklog-date";
 import { formatDuration } from "@/lib/worklog-progress";
 import { calculateMonthBalance, formatSignedDuration, type MonthlyBalanceAdjustments } from "@/lib/month-balance";
-import { getMonthlyBalanceAdjustments, listLeaveEntries, listWorkDays, loadWorkDay } from "@/lib/worklog-storage";
+import { buildMonthReport } from "@/lib/month-report";
+import { getOvertimeGoals, getMonthlyBalanceAdjustments, listLeaveEntries, listWorkDays, loadWorkDay } from "@/lib/worklog-storage";
 import type { LeaveEntry } from "@/types/leave";
 import { WorkDayEntry, WorkDayRecord } from "@/types/worklog";
 
 const CalendarPage = () => {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [adjustments, setAdjustments] = useState<MonthlyBalanceAdjustments>({});
+  const [goals, setGoals] = useState<Record<string, number>>({});
   const [leaves, setLeaves] = useState<LeaveEntry[]>([]);
   const [error, setError] = useState("");
   const [savedDays, setSavedDays] = useState<WorkDayEntry[]>([]);
@@ -21,7 +23,8 @@ const CalendarPage = () => {
 
   const refreshSavedDays = useCallback(async () => {
     try {
-      const [days, adjustments, leaves] = await Promise.all([listWorkDays(), getMonthlyBalanceAdjustments(), listLeaveEntries()]);
+      const [days, adjustments, leaves, goals] = await Promise.all([listWorkDays(), getMonthlyBalanceAdjustments(), listLeaveEntries(), getOvertimeGoals()]);
+      setGoals(goals);
       setSavedDays(days); setAdjustments(adjustments); setLeaves(leaves); setError("");
     } catch { setError("Impossibile caricare il saldo. Riprova."); }
   }, []);
@@ -31,7 +34,8 @@ const CalendarPage = () => {
   const savedDates = useMemo(() => savedDays.map((day) => parseDayKey(day.dayKey)), [savedDays]);
   const selectedMonth = selectedDayKey.slice(0, 7);
   const monthEntries = savedDays.filter((day) => day.dayKey.startsWith(selectedMonth));
-  const balance = calculateMonthBalance(selectedMonth, savedDays, leaves, adjustments);
+  const balance = calculateMonthBalance(selectedMonth, savedDays, leaves, adjustments, goals);
+  const totals = buildMonthReport(selectedMonth, monthEntries, leaves, goals).rows.find(row => row.dayKey === selectedDayKey)?.totals;
   const monthTotals = { credit: Math.max(0, balance.closing), debt: Math.max(0, -balance.closing) };
 
   return (
@@ -58,10 +62,16 @@ const CalendarPage = () => {
             {selectedRecord ? (
               <>
                 <p><strong>Ingresso:</strong> {selectedRecord.morningIn || "-"}</p>
-                <p><strong>Pausa:</strong> {selectedRecord.pauseNoExit ? "Senza uscita" : `${selectedRecord.lunchOut || "-"} → ${selectedRecord.lunchIn || "-"}`}</p>
+                <p><strong>Pausa:</strong> {selectedRecord.skipLunch ? "Nessuna" : selectedRecord.pauseNoExit ? "Senza uscita" : `${selectedRecord.lunchOut || "-"} → ${selectedRecord.lunchIn || "-"}`}</p>
                 <p><strong>Uscita finale:</strong> {selectedRecord.finalOut || "-"}</p>
                 <p><strong>Permessi:</strong> {selectedRecord.usedPermit ? "Sì" : "No"}</p>
-                {selectedRecord.calculated && <div className="rounded-md bg-muted p-3 text-sm"><strong>Esito:</strong> {(selectedRecord.calculated.overtime ?? 0) > 0 ? `Straordinario ${formatDuration(selectedRecord.calculated.overtime ?? 0)}` : selectedRecord.calculated.credit > 0 ? `Credito ${formatDuration(selectedRecord.calculated.credit)}` : selectedRecord.calculated.debt > 0 ? `Debito ${formatDuration(selectedRecord.calculated.debt)}` : "Giornata regolare"}</div>}
+                {totals && <div className="rounded-md bg-muted p-3 text-sm">
+                  <strong>Esito:</strong> {[
+                    totals.overtime && `Straordinario ${formatDuration(totals.overtime)}`,
+                    totals.credit && `Credito ${formatDuration(totals.credit)}`,
+                    totals.debt && `Debito ${formatDuration(totals.debt)}`,
+                  ].filter(Boolean).join(" · ") || "Giornata regolare"}
+                </div>}
                 <p><strong>Ultimo salvataggio:</strong> {new Date(selectedRecord.updatedAt).toLocaleString("it-IT")}</p>
               </>
             ) : <p className="text-sm text-muted-foreground">Apri il tracker e salva la giornata per vederla qui.</p>}
