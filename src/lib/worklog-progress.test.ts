@@ -127,3 +127,10 @@ describe("formatDuration", () => {
     assert.equal(formatDuration(-10), "0h 0m");
   });
 });
+
+it("esclude il permesso dal progresso senza aggiungere una pausa", () => {
+  const progress = getWorkProgress(record({ skipLunch: true, morningIn: "08:00",
+    usedPermit: true, permitOut: "11:00", permitIn: "13:00", finalOut: "15:12" }), 912);
+  assert.equal(progress?.workedMinutes, 312);
+  assert.equal(progress?.countedMinutes, 312);
+});

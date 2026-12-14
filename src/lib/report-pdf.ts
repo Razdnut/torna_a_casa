@@ -35,8 +35,9 @@ export function reportPdf(report: MonthReport, balance?: { opening: number; earn
     doc.text(`Riporto: ${formatSignedDuration(balance.opening)} | Rettifica: ${formatSignedDuration(balance.adjustment)} | Saldo disponibile: ${formatSignedDuration(balance.closing)}`.replace(/−/g, "-"), 14, 52);
     doc.text("Il riporto si azzera a gennaio. I saldi degli anni precedenti restano nello storico.", 14, 59);
   }
+  if (report.excess) doc.text(`Eccedenza trasferita a credito: ${formatDuration(report.excess)}`, 14, balance ? 66 : 52);
   autoTable(doc, {
-    startY: balance ? 65 : 51,
+    startY: (balance ? 65 : 51) + (report.excess ? 7 : 0),
     margin: { top: 15, bottom: 22 },
     head: [
       [
@@ -56,7 +57,7 @@ export function reportPdf(report: MonthReport, balance?: { opening: number; earn
       row.dayKey.split("-").reverse().join("/"),
       row.label,
       row.record?.morningIn || "-",
-      row.record?.pauseNoExit
+      row.record?.skipLunch ? "Nessuna pausa" : row.record?.pauseNoExit
         ? "30 min"
         : row.record?.lunchOut
           ? `${row.record.lunchOut} - ${row.record.lunchIn || "?"}`

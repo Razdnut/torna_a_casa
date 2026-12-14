@@ -16,6 +16,7 @@ export interface WorkDayRecord {
   lunchIn: string;
   finalOut: string;
   pauseNoExit: boolean;
+  skipLunch?: boolean;
   usedPermit: boolean;
   permitOut: string;
   permitIn: string;

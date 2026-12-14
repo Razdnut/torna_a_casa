@@ -187,6 +187,7 @@ describe("straordinario mensile", () => {
     assert.deepEqual(partial, {
       month: "2026-11",
       done: 135,
+      excess: 0,
       goal: 600,
       remaining: 465,
       reached: false,
@@ -276,5 +277,54 @@ describe("clampPlannedOvertime", () => {
     assert.equal(clampPlannedOvertime(Number.NaN), 0);
     assert.equal(clampPlannedOvertime(Number.POSITIVE_INFINITY), 0);
     assert.equal(clampPlannedOvertime(134.6), 135);
+  });
+});
+
+describe("limite mensile e credito", () => {
+  const month = "2026-11";
+  const days = [
+    entry("2026-11-03", { finalOut: "16:27" }),
+    entry("2026-11-02", { finalOut: "16:12" }),
+  ];
+  const goals = { [month]: 90 };
+  it("ripartisce in ordine cronologico anche con meno di un'ora residua", () => {
+    const report = buildMonthReport(month, days, [], goals);
+    assert.deepEqual(report.rows.map(r => [r.totals?.overtime, r.totals?.credit, r.totals?.balance]),
+      [[60, 0, 0], [30, 45, 45]]);
+    assert.equal(report.totals.credit, 45);
+    assert.equal(report.totals.overtime, 90);
+    assert.match(reportCsv(report), /Eccedenza trasferita a credito \(min\)";"45"/);
+    assert.equal(calculateOvertimeMonth(month, days, [], goals).excess, 45);
+  });
+  it("ricalcola obiettivi e giornate senza duplicare il credito", () => {
+    assert.equal(buildMonthReport(month, days, [], { [month]: 60 }).totals.credit, 75);
+    assert.equal(buildMonthReport(month, days, [], { [month]: 135 }).excess, 0);
+    assert.equal(buildMonthReport(month, days, []).totals.credit, 0);
+    assert.equal(buildMonthReport(month, days.slice(0, 1), [], goals).excess, 0);
+    assert.equal(calculateMonthBalance("2026-12", days, [], { [month]: -5 }, goals).opening, 40);
+    assert.equal(calculateMonthBalance("2027-01", days, [], {}, goals).opening, 0);
+  });
+});
+
+describe("nessuna pausa pranzo", () => {
+  const short = day({ morningIn: "08:00", finalOut: "15:12", lunchOut: "", lunchIn: "",
+    skipLunch: true, usedPermit: true, permitOut: "11:00", permitIn: "13:00", overtimeEnabled: false });
+  it("non toglie la pausa e sottrae il permesso una sola volta", () => {
+    assert.deepEqual(summarizeDay(short), { worked: 312, pause: 0, permit: 120, credit: 0,
+      debt: 120, balance: -120, overtime: 0 });
+    const active = todayState({ ...short, finalOut: "" }, 912);
+    assert.equal(active.action, "finalOut");
+    assert.equal(active.worked, 312);
+    assert.equal(active.exit, 1032);
+    assert.equal(summarizeDay({ ...short, skipLunch: false, pauseNoExit: true })?.pause, 30);
+    assert.match(reportCsv(buildMonthReport("2026-11", [{ ...short, dayKey: "2026-11-03" }], [])), /Nessuna pausa/);
+  });
+  it("consente 5h59 con o senza permesso e blocca 6h00 e 6h01", () => {
+    assert.equal(summarizeDay({ ...short, finalOut: "15:59" })?.worked, 359);
+    assert.equal(summarizeDay({ ...short, usedPermit: false, finalOut: "13:59" })?.worked, 359);
+    for (const finalOut of ["16:00", "16:01"])
+      assert.match(dayIssues({ ...short, finalOut }).join(), /6 ore/);
+    assert.equal(summarizeDay({ ...short, pauseNoExit: true }), null);
+    assert.equal(summarizeDay({ ...short, permitIn: "" }), null);
   });
 });

@@ -42,6 +42,7 @@ export const backupSchema = z
           lunchIn: time,
           finalOut: time,
           pauseNoExit: z.boolean(),
+          skipLunch: z.boolean().optional(),
           usedPermit: z.boolean(),
           permitOut: time,
           permitIn: time,

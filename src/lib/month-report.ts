@@ -7,6 +7,7 @@ export function buildMonthReport(
   month: string,
   days: WorkDayEntry[],
   leaves: LeaveEntry[],
+  goals: Record<string, number> = {},
 ) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Error("Seleziona un mese valido");
@@ -31,6 +32,8 @@ export function buildMonthReport(
       leaveByDay.set(key, matches);
     }
   }
+  let remaining = goals[month] ?? Infinity;
+  let excess = 0;
   const rows = [...dates].sort().map((dayKey) => {
     const record = byDay.get(dayKey);
     const absences = leaveByDay.get(dayKey) ?? [];
@@ -39,6 +42,15 @@ export function buildMonthReport(
       issues.push("Presenza sovrapposta a un’assenza");
     if (absences.length > 1) issues.push("Più assenze sovrapposte");
     const totals = record && !issues.length ? summarizeDay(record) : null;
+    // Allocate only eligible overtime, in date order. Never change stored punches.
+    if (totals && totals.overtime > 0) {
+      const transfer = Math.max(0, totals.overtime - remaining);
+      totals.overtime -= transfer;
+      remaining -= totals.overtime;
+      totals.credit += transfer;
+      totals.balance += transfer;
+      excess += transfer;
+    }
     return {
       dayKey,
       record,
@@ -65,6 +77,7 @@ export function buildMonthReport(
   return {
     month,
     rows,
+    excess,
     totals,
     anomalies: rows.filter((row) => row.issues.length),
   };
@@ -100,7 +113,7 @@ export function reportCsv(report: MonthReport, balance?: { opening: number; earn
       row.dayKey,
       row.label,
       row.record?.morningIn ?? "",
-      row.record?.pauseNoExit ? "Senza uscita" : (row.record?.lunchOut ?? ""),
+      row.record?.skipLunch ? "Nessuna pausa" : row.record?.pauseNoExit ? "Senza uscita" : (row.record?.lunchOut ?? ""),
       row.record?.lunchIn ?? "",
       row.record?.finalOut ?? "",
       row.totals?.worked ?? "",
@@ -128,6 +141,7 @@ export function reportCsv(report: MonthReport, balance?: { opening: number; earn
     `${report.anomalies.length} giornate da verificare`,
     "",
   ]);
+  if (report.excess) rows.push(["Eccedenza trasferita a credito (min)", report.excess]);
   if (balance) {
     rows.push([], ["SALDO (min)", "Valore"],
       ["Riporto dai mesi precedenti", balance.opening],
